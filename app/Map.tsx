@@ -174,11 +174,25 @@ export default function MapView({
         style={{ touchAction: full || zoom > 1 ? "none" : "pan-y" }}
         onPointerDown={(e) => {
           const g = gesture.current;
+          // A first finger means no others are down. Forget any whose lift was
+          // missed, or every later swipe would count as a pinch
+          if (e.isPrimary) g.fingers.clear();
           if ((zoom === 1 && !full) || g.fingers.size > 1) return;
           if (!g.fingers.size)
             Object.assign(g, { zoom, center, moved: false });
           g.fingers.set(e.pointerId, [e.clientX, e.clientY]);
-          if (g.fingers.size > 1) g.moved = true;
+          if (g.fingers.size > 1) {
+            g.moved = true;
+            // Pins merge while pinching. Hold the fingers on the map itself, as
+            // a pin removed under one would take its lift event with it
+            for (const id of g.fingers.keys()) {
+              try {
+                e.currentTarget.setPointerCapture(id);
+              } catch {
+                g.fingers.delete(id);
+              }
+            }
+          }
           anchor();
         }}
         onPointerMove={(e) => {
