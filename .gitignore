@@ -1,0 +1,17 @@
+node_modules/
+.next/
+out/
+coverage/
+.test-build/
+*.tsbuildinfo
+next-env.d.ts
+.env*
+*.log
+.DS_Store
+.vercel/
+demo/*
+!demo/off-course.jpg
+!demo/rejoin-map.jpg
+!demo/detour.jpg
+!demo/stop-preview.jpg
+!demo/import.jpg
