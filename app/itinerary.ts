@@ -16,18 +16,28 @@ export type Plan = {
   reverse: boolean;
   progress: number;
   dayGoal: number;
+  overnight?: string;
 };
 export function catalog(custom: Custom[]) {
   return [...stops, ...custom.map(imported)].sort((a, b) => a.km - b.km);
 }
 export function itinerary(r: Plan, places: Place[], now: number) {
   const along = (km: number) => (r.reverse ? total - km : km);
-  return r.visits
+  const visits = r.overnight
+    ? [
+        ...r.visits.filter((v) => v.name !== r.overnight),
+        { name: r.overnight, minutes: 0 },
+      ]
+    : r.visits;
+  return visits
     .flatMap((visit) => {
       const stop = places.find((s) => s.name === visit.name);
       if (!stop) return [];
       const start = along(stop.km);
-      if (start > (r.dayGoal || total) + 0.02 || start < r.progress - 0.18)
+      if (
+        stop.name !== r.overnight &&
+        (start > (r.dayGoal || total) + 0.02 || start < r.progress - 0.18)
+      )
         return [];
       const current = r.travel.name === stop.name ? r.travel : emptyTravel;
       const wait = current.returning
@@ -38,7 +48,12 @@ export function itinerary(r: Plan, places: Place[], now: number) {
       const outward = current.arrivedAt
         ? 0
         : Math.max(0, stop.extra - current.km);
-      const back = current.arrivedAt ? current.km : stop.extra;
+      const back =
+        stop.name === r.overnight
+          ? 0
+          : current.arrivedAt
+            ? current.km
+            : stop.extra;
       return [{ stop, start, wait, outward, back, current }];
     })
     .sort(
@@ -98,10 +113,12 @@ export function locate(
     const stop = list.find((i) => i.stop.name === v.name);
     return !stop || stop.start >= value - 0.18;
   });
-  const pendingFinish = list.some(
-    (p) =>
-      Math.abs(p.start - (r.dayGoal || total)) < 0.11 &&
-      visits.some((v) => v.name === p.stop.name),
-  );
+  const pendingFinish =
+    !!r.overnight ||
+    list.some(
+      (p) =>
+        Math.abs(p.start - (r.dayGoal || total)) < 0.11 &&
+        visits.some((v) => v.name === p.stop.name),
+    );
   return { travel, km, offset, value, visits, pendingFinish };
 }

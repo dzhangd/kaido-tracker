@@ -34,6 +34,7 @@ import { rejoinRoute, remainingCourse, type Rejoin } from "./rejoin";
 import { distance } from "./course";
 import { activeCalories, dayInJapan, type Assist } from "./effort";
 import Import from "./Import";
+import TripSetup from "./TripSetup";
 import {
   catalog,
   itinerary,
@@ -43,6 +44,8 @@ import {
 } from "./itinerary";
 import { type Custom, type Place, directions } from "./places";
 const initial = {
+  overnight: "",
+  started: false,
   custom: [] as Custom[],
   visits: [] as Visit[],
   travel: emptyTravel,
@@ -88,7 +91,11 @@ function read() {
             }
           }
         }
-        return { ...initial, ...parsed } as Ride;
+        return {
+          ...initial,
+          started: !!(parsed.active || parsed.last || parsed.progress),
+          ...parsed,
+        } as Ride;
       }
     } catch {}
   }
@@ -144,6 +151,7 @@ function Tracker() {
     currentRide.current = ride;
   }, [ride]);
   const stops = catalog(ride.custom);
+  const lodging = stops.find((p) => p.name === ride.overnight);
   const entryKm = rejoin ? (reverse ? total - rejoin.km : rejoin.km) : progress;
   const planned = itinerary(
     rejoin ? { ...ride, progress: entryKm, travel: emptyTravel } : ride,
@@ -297,11 +305,16 @@ function Tracker() {
               (r.last && dayInJapan(timestamp) > dayInJapan(r.last))
             )
               return { ...r, active: false };
+            const reachedLodging =
+              !!r.overnight &&
+              match.travel.name === r.overnight &&
+              !!match.travel.arrivedAt;
             const arrived =
-              !sideTrip && !!r.dayGoal && value >= r.dayGoal - 0.08;
+              reachedLodging ||
+              (!sideTrip && !!r.dayGoal && value >= r.dayGoal - 0.08);
             return {
               ...r,
-              travel: match.travel,
+              travel: reachedLodging ? emptyTravel : match.travel,
               visits: match.visits,
               calories:
                 r.calories +
@@ -351,9 +364,9 @@ function Tracker() {
   const finish = route[route.length - 1],
     done = !ride.active && !ride.travel.name && progress === total;
   const upcoming = route.filter((c) => along(c.km) > progress + 0.06);
-  const dayEnd = dayGoal
-    ? (route.find((c) => along(c.km) === dayGoal) ?? finish)
-    : finish;
+  const dayEnd =
+    lodging ??
+    (dayGoal ? (route.find((c) => along(c.km) === dayGoal) ?? finish) : finish);
   const dayName = dayEnd.km === 40.3 ? "Omishima" : dayEnd.name;
   const arrived = done || resting;
   const milestone =
@@ -367,6 +380,7 @@ function Tracker() {
       ? first
       : undefined;
   const target = resting ? dayEnd : (nextStop?.stop ?? milestone);
+  const isLodging = !!lodging && nextStop?.stop.name === lodging.name;
   const returning = !!nextStop?.current.returning;
   const remaining = rejoin
     ? (rejoin.distance ?? 0)
@@ -381,7 +395,7 @@ function Tracker() {
     : atStop
       ? nextStop!.current.arrivedAt
       : now + minutes * 60000;
-  const end = at(dayEnd.km);
+  const end = lodging ?? at(dayEnd.km);
   const sunset = getTimes(
     new Date(arrived ? last : now),
     end.lat,
@@ -433,6 +447,7 @@ function Tracker() {
             (filter === "All" || filter === s.type),
         );
   function save(name: string) {
+    if (name === ride.overnight) return show("Daily finish");
     update({
       ...(saved.includes(name) ? remove(name) : {}),
       saved: saved.includes(name)
@@ -516,7 +531,9 @@ function Tracker() {
                   <button
                     aria-label="Reverse route"
                     onClick={() =>
-                      progress || active ? show("Reverse route?") : reset(true)
+                      ride.started || progress || active
+                        ? show("Reverse route?")
+                        : reset(true)
                     }
                   >
                     <ArrowLeftRight size={16} />
@@ -526,13 +543,16 @@ function Tracker() {
               <button
                 className="primary"
                 onClick={() => {
-                  if (done) return show("Reset ride?");
+                  if (done) return show("Reset trip?");
+                  if (!ride.started && !active) return show("Plan your trip");
                   warn("");
                   if (!active && (newDate || resting)) {
                     update({
                       active: true,
                       day: day + 1,
-                      dayGoal: resting ? 0 : dayGoal,
+                      dayGoal: 0,
+                      overnight: "",
+                      travel: emptyTravel,
                       goal: 0,
                       measured: 0,
                       last: 0,
@@ -553,11 +573,28 @@ function Tracker() {
                     ? "Pause ride"
                     : resting || newDate
                       ? "Start day " + (day + 1)
-                      : last
+                      : ride.started
                         ? "Resume ride"
                         : "Start ride"}
               </button>
             </div>
+            {(ride.started || dayGoal > 0 || ride.visits.length > 0) && (
+              <div className="tripbar">
+                <span>
+                  {done
+                    ? "Trip complete"
+                    : dayGoal
+                      ? "Day " + day + " of " + (day + 1) + " · " + dayName
+                      : day > 1
+                        ? "Day " + day
+                        : "1 day · " + finish.name}
+                </span>
+                <button onClick={() => show("Reset trip?")}>
+                  <RotateCcw size={15} />
+                  Reset trip
+                </button>
+              </div>
+            )}
             {(status || storageError) && (
               <p role="status" className="message">
                 {status}{" "}
@@ -575,12 +612,20 @@ function Tracker() {
                   saved={saved}
                   stops={stops}
                   planned={planned.map((p) => p.stop)}
-                  travel={ride.travel}
+                  travel={
+                    resting && lodging
+                      ? {
+                          name: lodging.name,
+                          km: lodging.extra,
+                          arrivedAt: last,
+                        }
+                      : ride.travel
+                  }
                   open={(names) => {
                     if (names.length === 1) show(names[0]);
                     else {
                       groupStops(names);
-                      show("Nearby bookmarks");
+                      show("Nearby stops");
                     }
                   }}
                   select={() => show("Route checkpoints")}
@@ -677,40 +722,49 @@ function Tracker() {
                       >
                         Directions <ExternalLink size={14} />
                       </a>
-                      <button onClick={() => show(nextStop.stop.name)}>
-                        {returning
-                          ? "Details"
-                          : duration(nextStop.wait) + " stop · Edit"}
-                      </button>
-                      <button
-                        onClick={() => {
-                          if (!returning && nextStop.current.km > 0.1) {
-                            update({
-                              travel: {
-                                ...nextStop.current,
-                                arrivedAt: nextStop.current.arrivedAt || now,
-                                returning: true,
-                              },
-                            });
-                          } else {
-                            const endHere =
-                              progress >= (dayGoal || total) - 0.08 &&
-                              planned.length === 1;
-                            update({
-                              ...remove(nextStop.stop.name),
-                              ...(endHere
-                                ? {
-                                    active: false,
-                                    progress: dayGoal || total,
-                                    last: now,
-                                  }
-                                : {}),
-                            });
-                          }
-                        }}
-                      >
-                        {returning ? "Rejoined" : atStop ? "Done" : "Skip"}
-                      </button>
+                      {isLodging ? (
+                        <button onClick={() => show("Daily finish")}>
+                          Overnight stop · Edit
+                        </button>
+                      ) : (
+                        <>
+                          <button onClick={() => show(nextStop.stop.name)}>
+                            {returning
+                              ? "Details"
+                              : duration(nextStop.wait) + " stop · Edit"}
+                          </button>
+                          <button
+                            onClick={() => {
+                              if (!returning && nextStop.current.km > 0.1) {
+                                update({
+                                  travel: {
+                                    ...nextStop.current,
+                                    arrivedAt:
+                                      nextStop.current.arrivedAt || now,
+                                    returning: true,
+                                  },
+                                });
+                              } else {
+                                const endHere =
+                                  progress >= (dayGoal || total) - 0.08 &&
+                                  planned.length === 1;
+                                update({
+                                  ...remove(nextStop.stop.name),
+                                  ...(endHere
+                                    ? {
+                                        active: false,
+                                        progress: dayGoal || total,
+                                        last: now,
+                                      }
+                                    : {}),
+                                });
+                              }
+                            }}
+                          >
+                            {returning ? "Rejoined" : atStop ? "Done" : "Skip"}
+                          </button>
+                        </>
+                      )}
                     </div>
                   )}
                   <button
@@ -875,7 +929,7 @@ function Tracker() {
                     </div>
                   ) : (
                     <div className="photo personal">
-                      <MapPin size={32} />
+                      {s.source < 0 ? <MapPin size={32} /> : <Icon size={32} />}
                     </div>
                   )}
                   <h3>{s.name}</h3>
@@ -931,7 +985,43 @@ function Tracker() {
               <X />
             </button>
           </div>
-          {modal === "Import from Maps" ? (
+          {modal === "Plan your trip" ? (
+            <TripSetup
+              reverse={reverse}
+              initialPin={ride.overnight}
+              dayGoal={dayGoal}
+              places={stops}
+              saved={saved}
+              add={(pin) =>
+                update({
+                  custom: [...ride.custom, pin],
+                  saved: [...saved, pin.name],
+                })
+              }
+              visits={ride.visits}
+              pace={pace}
+              start={(goalKm, overnight, visits) => {
+                setRejoin(null);
+                warn("");
+                update({
+                  started: true,
+                  active: true,
+                  dayGoal: goalKm,
+                  overnight,
+                  goal: goalKm && goal > goalKm ? 0 : goal,
+                  visits,
+                  saved: Array.from(
+                    new Set([
+                      ...saved,
+                      ...visits.map((v) => v.name),
+                      ...(overnight ? [overnight] : []),
+                    ]),
+                  ),
+                });
+                show("");
+              }}
+            />
+          ) : modal === "Import from Maps" ? (
             <Import
               places={stops}
               add={({ name, lat, lon }) => {
@@ -952,91 +1042,125 @@ function Tracker() {
                   }}
                 />
               )}
+              {selected.credit && (
+                <small style={{ display: "block", marginBottom: 12 }}>
+                  Photo:{" "}
+                  <a target="_blank" href={selected.credit.page}>
+                    {selected.credit.author}
+                  </a>
+                  {" · "}
+                  {selected.credit.terms ? (
+                    <a target="_blank" href={selected.credit.terms}>
+                      {selected.credit.license}
+                    </a>
+                  ) : (
+                    selected.credit.license
+                  )}
+                  {" · cropped"}
+                </small>
+              )}
               <b>
                 {selected.island} · {selected.type}
               </b>
               <p>{selected.info}</p>
               {selected.source >= 0 && (
-                <a target="_blank" href={sources[selected.source][1]}>
-                  Photo & guide · {sources[selected.source][0]}{" "}
+                <a
+                  target="_blank"
+                  href={selected.link ?? sources[selected.source][1]}
+                >
+                  {selected.link
+                    ? "Guide · " +
+                      new URL(selected.link).hostname.replace("www.", "")
+                    : "Photo & guide · " + sources[selected.source][0]}{" "}
                   <ExternalLink size={14} />
                 </a>
               )}
-              <div className="estimate">
-                <b>
-                  At km {along(selected.km).toFixed(1)} · +
-                  {(selected.extra * 2).toFixed(1)} km round trip
-                </b>
-                <label className="setting">
-                  Time at stop
-                  <select
-                    value={visit?.minutes ?? stay}
-                    onChange={(e) => {
-                      const minutes = Number(e.target.value);
-                      if (visit)
-                        update({
-                          visits: ride.visits.map((v) =>
-                            v === visit ? { ...v, minutes } : v,
-                          ),
-                        });
-                      else setStay(minutes);
-                    }}
-                  >
-                    {[0, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180].map((min) => (
-                      <option key={min} value={min}>
-                        {duration(min)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                {unavailable
-                  ? "Finish estimate unavailable outside local road coverage."
-                  : arrived
-                    ? "Start a new day to plan your next stop."
-                    : along(selected.km) < entryKm - 0.18
-                      ? "This stop is behind you."
-                      : along(selected.km) > along(dayEnd.km) + 0.02
-                        ? "Beyond today’s finish. This won’t affect today’s ETA."
-                        : (() => {
-                            const cost = visit
-                              ? 0
-                              : stay + (selected.extra * 120) / speed;
-                            return (
-                              <div
-                                className={
-                                  margin - cost >= 0 ? "early" : "late"
-                                }
-                              >
-                                {dayName} ETA {clock(finishTime + cost * 60000)}{" "}
-                                · {buffer(margin - cost)}
-                              </div>
-                            );
-                          })()}
-              </div>
-              {visit ? (
-                <button
-                  className="routeAction"
-                  onClick={() => update(remove(selected.name))}
-                >
-                  Remove from ride
-                </button>
+              {selected.name === ride.overnight ? (
+                <p>Your overnight finish for day 1.</p>
               ) : (
-                !arrived &&
-                along(selected.km) >= entryKm - 0.18 && (
-                  <button
-                    className="routeAction"
-                    onClick={() => plan(selected)}
-                  >
-                    {along(selected.km) > along(dayEnd.km) + 0.02
-                      ? "Add to later leg"
-                      : "Add to ride"}
-                  </button>
-                )
+                <>
+                  <div className="estimate">
+                    <b>
+                      At km {along(selected.km).toFixed(1)} · +
+                      {(selected.extra * 2).toFixed(1)} km round trip
+                    </b>
+                    <label className="setting">
+                      Time at stop
+                      <select
+                        value={visit?.minutes ?? stay}
+                        onChange={(e) => {
+                          const minutes = Number(e.target.value);
+                          if (visit)
+                            update({
+                              visits: ride.visits.map((v) =>
+                                v === visit ? { ...v, minutes } : v,
+                              ),
+                            });
+                          else setStay(minutes);
+                        }}
+                      >
+                        {[0, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180].map(
+                          (min) => (
+                            <option key={min} value={min}>
+                              {duration(min)}
+                            </option>
+                          ),
+                        )}
+                      </select>
+                    </label>
+                    {unavailable
+                      ? "Finish estimate unavailable outside local road coverage."
+                      : arrived
+                        ? "Start a new day to plan your next stop."
+                        : along(selected.km) < entryKm - 0.18
+                          ? "This stop is behind you."
+                          : along(selected.km) > along(dayEnd.km) + 0.02
+                            ? "Beyond today’s finish. This won’t affect today’s ETA."
+                            : (() => {
+                                const cost = visit
+                                  ? 0
+                                  : stay + (selected.extra * 120) / speed;
+                                return (
+                                  <div
+                                    className={
+                                      margin - cost >= 0 ? "early" : "late"
+                                    }
+                                  >
+                                    {dayName} ETA{" "}
+                                    {clock(finishTime + cost * 60000)} ·{" "}
+                                    {buffer(margin - cost)}
+                                  </div>
+                                );
+                              })()}
+                  </div>
+                  {visit ? (
+                    <button
+                      className="routeAction"
+                      onClick={() => update(remove(selected.name))}
+                    >
+                      Remove from ride
+                    </button>
+                  ) : (
+                    !arrived &&
+                    along(selected.km) >= entryKm - 0.18 && (
+                      <button
+                        className="routeAction"
+                        onClick={() => plan(selected)}
+                      >
+                        {along(selected.km) > along(dayEnd.km) + 0.02
+                          ? "Add to later leg"
+                          : "Add to ride"}
+                      </button>
+                    )
+                  )}
+                </>
               )}
               <div className="links">
-                <button onClick={() => save(selected.name)}>
-                  {saved.includes(selected.name) ? "Unsave" : "Save stop"}
-                </button>
+                {selected.name !== ride.overnight && (
+                  <button onClick={() => save(selected.name)}>
+                    {saved.includes(selected.name) ? "Unsave" : "Save stop"}
+                  </button>
+                )}
                 <a
                   className="primary"
                   href={directions(selected)}
@@ -1045,7 +1169,7 @@ function Tracker() {
                   Bike directions <ExternalLink size={16} />
                 </a>
               </div>
-              {selected.source < 0 && (
+              {selected.name !== ride.overnight && selected.source < 0 && (
                 <button
                   className="danger"
                   onClick={() => {
@@ -1132,15 +1256,23 @@ function Tracker() {
                 Follow the blue cycle line and take the ferry between Onomichi
                 and Mukaishima. Map distances are approximate.
               </p>
-              <button className="danger" onClick={() => show("Reset ride?")}>
-                Reset ride
+              <button className="danger" onClick={() => show("Reset trip?")}>
+                Reset trip
               </button>
             </>
-          ) : modal === "Nearby bookmarks" ? (
+          ) : modal === "Nearby stops" ? (
             <>
               {group.map((name) => (
                 <button className="row" key={name} onClick={() => show(name)}>
                   {name}
+                  {ride.visits.some((v) => v.name === name) ? (
+                    <b className="included"> · Planned</b>
+                  ) : (
+                    saved.includes(name) && (
+                      <b className="included"> · Saved</b>
+                    )
+                  )}
+                  <span>{stops.find((p) => p.name === name)?.type}</span>
                   <ChevronRight size={16} />
                 </button>
               ))}
@@ -1155,6 +1287,36 @@ function Tracker() {
                 Sunset and finish time follow this checkpoint. GPS pauses when
                 you arrive. Start the next day to continue.
               </p>
+              {day === 1 &&
+                stops
+                  .filter(
+                    (p) =>
+                      saved.includes(p.name) &&
+                      along(p.km) > progress + 0.06 &&
+                      along(p.km) < total - 0.1,
+                  )
+                  .map((p) => (
+                    <button
+                      key={p.name}
+                      className="row"
+                      onClick={() => {
+                        update({
+                          overnight: p.name,
+                          dayGoal: along(p.km),
+                          visits: ride.visits.filter((v) => v.name !== p.name),
+                          goal: 0,
+                          travel: emptyTravel,
+                        });
+                        show("");
+                      }}
+                    >
+                      <Bookmark size={16} />
+                      {p.name}
+                      <span>
+                        {(along(p.km) - progress + p.extra).toFixed(1)} km
+                      </span>
+                    </button>
+                  ))}
               {upcoming.map((c) => (
                 <button
                   key={c.name}
@@ -1162,6 +1324,11 @@ function Tracker() {
                   onClick={() => {
                     update({
                       dayGoal: c === finish ? 0 : along(c.km),
+                      overnight: "",
+                      travel:
+                        ride.overnight === ride.travel.name
+                          ? emptyTravel
+                          : ride.travel,
                       goal: goal > along(c.km) ? 0 : goal,
                     });
                     show("");
@@ -1176,14 +1343,18 @@ function Tracker() {
           ) : modal.endsWith("?") ? (
             <>
               <p>
-                This clears ride progress and stops tracking. Your saved places
-                and planning speed will stay.
+                This stops GPS and clears your progress, daily finish, planned
+                visits and calories. Your bookmarks, imported places and rider
+                settings will stay.
               </p>
               <button
-                className="primary"
+                className="primary confirmReset"
                 onClick={() => reset(modal.startsWith("Reverse"))}
               >
                 {modal.slice(0, -1)}
+              </button>{" "}
+              <button className="back" onClick={() => show("")}>
+                Cancel
               </button>
             </>
           ) : (

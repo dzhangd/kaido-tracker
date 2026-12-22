@@ -160,6 +160,7 @@ export default function Import({
               "Daily finish",
               "Import from Maps",
               "Reset ride",
+              "Plan your trip",
               "Reverse route",
             ].includes(title) ||
             places.some((p) => p.name.toLowerCase() === title.toLowerCase())

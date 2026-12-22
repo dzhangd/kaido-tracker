@@ -1,18 +1,26 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, type PointerEvent } from "react";
 import {
   Maximize,
   Minimize,
   Plus,
   Minus,
+  X,
   LocateFixed,
   Flag,
   Bookmark,
+  Camera,
+  Landmark,
+  Utensils,
 } from "lucide-react";
 import { track, at, checkpoints, total, project } from "./course";
 import type { Place } from "./places";
 import type { Rejoin } from "./rejoin";
 import type { Travel } from "./itinerary";
 const path = track.map((p) => p.x.toFixed(1) + "," + p.y.toFixed(1)).join(" ");
+const icons: Record<string, typeof Camera> = {
+  Food: Utensils,
+  Culture: Landmark,
+};
 const labels: [string, number, number, number][] = [
   ["Mukaishima", 5, -39, -24],
   ["Innoshima", 17, 36, 24],
@@ -48,8 +56,15 @@ export default function MapView({
   const [width, size] = useState(680),
     [full, expand] = useState(false),
     [zoom, scale] = useState(1),
-    [offset, move] = useState([0, 0]);
-  const drag = useRef<number[]>([]);
+    // Map coordinates at the middle of the view, so resizing keeps its place
+    [center, move] = useState([0, 0]);
+  const gesture = useRef({
+    fingers: new Map<number, number[]>(),
+    moved: false,
+    zoom: 1,
+    center: [0, 0],
+    from: { zoom: 1, center: [0, 0], x: 0, y: 0, gap: 0 },
+  });
   useEffect(() => {
     const ro = new ResizeObserver(([e]) =>
       size(
@@ -62,7 +77,12 @@ export default function MapView({
   useEffect(() => {
     if (!full) return;
     const back = (e: KeyboardEvent) => {
-      if (e.key === "Escape") expand(false);
+      // Escape closes an open stop first, then the map
+      if (e.key !== "Escape" || document.querySelector("dialog[open]"))
+        return;
+      expand(false);
+      scale(1);
+      move([0, 0]);
     };
     document.addEventListener("keydown", back);
     document.body.style.overflow = "hidden";
@@ -72,6 +92,8 @@ export default function MapView({
     };
   }, [full]);
   const s = (width / 5050) * zoom;
+  // A phone needs more zoom to pull neighbouring stops apart
+  const closest = width < 600 ? 16 : 8;
   const place = (k: number) => ({ left: at(k).x * s, top: at(k).y * s });
   const legPosition = planned
     .find((p) => p.name === travel.name)
@@ -82,8 +104,14 @@ export default function MapView({
       ? project(legPosition.lat, legPosition.lon)
       : at(km);
   const pins: { left: number; top: number; names: string[] }[] = [];
-  for (const stop of stops) {
-    if (!saved.includes(stop.name)) continue;
+  // The small map keeps to bookmarks. Expanded, it offers every stop. Bookmarks
+  // go first, so they keep their own pins and other stops gather around them
+  const isSaved = (stop: Place) => saved.includes(stop.name);
+  const shown = [
+    ...stops.filter(isSaved),
+    ...(full ? stops.filter((stop) => !isSaved(stop)) : []),
+  ];
+  for (const stop of shown) {
     const actual = project(stop.lat, stop.lon);
     const point = { left: actual.x * s, top: actual.y * s };
     const close = pins.find(
@@ -94,33 +122,106 @@ export default function MapView({
   }
   function change(z: number) {
     scale(z);
-    move(z === 1 ? [0, 0] : offset.map((n) => (n * z) / zoom));
+    if (z === 1) move([0, 0]);
+  }
+  // Zoom until a group splits. List it if its stops are too close for that
+  function press(names: string[]) {
+    const points = stops
+      .filter((p) => names.includes(p.name))
+      .map((p) => project(p.lat, p.lon));
+    const xs = points.map((p) => p.x),
+      ys = points.map((p) => p.y);
+    const x = Math.min(...xs),
+      y = Math.min(...ys),
+      w = Math.max(...xs) - x,
+      h = Math.max(...ys) - y;
+    const unit = width / 5050,
+      box = ref.current!;
+    const z = Math.min(
+      closest,
+      (box.clientWidth - 110) / (w * unit),
+      (box.clientHeight - 260) / (h * unit),
+    );
+    if (!full || z < zoom * 1.2 || Math.hypot(w, h) * unit * z < 60) {
+      open(names);
+      return;
+    }
+    scale(z);
+    move([x + w / 2, y + h / 2]);
+  }
+  // Midpoint of the fingers, measured from the middle of the map
+  function touch() {
+    const [a, b = a] = [...gesture.current.fingers.values()];
+    const box = ref.current!.getBoundingClientRect();
+    return {
+      x: (a[0] + b[0]) / 2 - box.left - box.width / 2,
+      y: (a[1] + b[1]) / 2 - box.top - box.height / 2,
+      gap: Math.hypot(a[0] - b[0], a[1] - b[1]),
+    };
+  }
+  function anchor() {
+    const g = gesture.current;
+    if (g.fingers.size)
+      g.from = { zoom: g.zoom, center: g.center, ...touch() };
+  }
+  function lift(e: PointerEvent) {
+    if (gesture.current.fingers.delete(e.pointerId)) anchor();
   }
   return (
     <div className={"map " + (full ? "full" : "")} ref={ref}>
       <div
         className="terrain"
-        style={{ touchAction: zoom > 1 ? "none" : "pan-y" }}
+        style={{ touchAction: full || zoom > 1 ? "none" : "pan-y" }}
         onPointerDown={(e) => {
-          if (zoom === 1) return;
-          drag.current = [e.clientX - offset[0], e.clientY - offset[1]];
-          e.currentTarget.setPointerCapture(e.pointerId);
+          const g = gesture.current;
+          if ((zoom === 1 && !full) || g.fingers.size > 1) return;
+          if (!g.fingers.size)
+            Object.assign(g, { zoom, center, moved: false });
+          g.fingers.set(e.pointerId, [e.clientX, e.clientY]);
+          if (g.fingers.size > 1) g.moved = true;
+          anchor();
         }}
         onPointerMove={(e) => {
-          if (!drag.current.length) return;
-          const bound = (v: number) =>
-            Math.min(1900 * s, Math.max(-1900 * s, v));
-          move([
-            bound(e.clientX - drag.current[0]),
-            bound(e.clientY - drag.current[1]),
-          ]);
+          const g = gesture.current;
+          if (!g.fingers.has(e.pointerId)) return;
+          g.fingers.set(e.pointerId, [e.clientX, e.clientY]);
+          const { from } = g,
+            now = touch();
+          // A drag can start on a stop. Holding still counts as a tap
+          if (!g.moved && Math.hypot(now.x - from.x, now.y - from.y) < 6)
+            return;
+          g.moved = true;
+          if (!e.currentTarget.hasPointerCapture(e.pointerId))
+            e.currentTarget.setPointerCapture(e.pointerId);
+          const unit = width / 5050,
+            limit = full ? 2200 : 1900;
+          g.zoom = from.gap
+            ? Math.min(
+                closest,
+                Math.max(1, (from.zoom * now.gap) / from.gap),
+              )
+            : from.zoom;
+          g.center = [now.x, now.y].map((n, i) => {
+            const start = i ? from.y : from.x;
+            const c =
+              from.center[i] +
+              start / (unit * from.zoom) -
+              n / (unit * g.zoom);
+            return Math.min(limit, Math.max(-limit, c));
+          });
+          scale(g.zoom);
+          move(g.center);
         }}
-        onLostPointerCapture={() => (drag.current = [])}
+        onPointerUp={lift}
+        onPointerCancel={lift}
+        onLostPointerCapture={(e) => {
+          if (e.target === e.currentTarget) lift(e);
+        }}
       >
         <div
           className="origin"
           style={{
-            transform: "translate(" + offset[0] + "px," + offset[1] + "px)",
+            transform: "translate(" + -center[0] * s + "px," + -center[1] * s + "px)",
           }}
         >
           <div
@@ -231,34 +332,49 @@ export default function MapView({
             className="position"
             style={{ left: current.x * s, top: current.y * s }}
           />
-          {pins.map(({ names, left, top }) => (
-            <button
-              type="button"
-              key={names[0]}
-              aria-label={"Saved · " + names.join(", ")}
-              className={
-                planned.some((p) => names.includes(p.name))
-                  ? "pin routed"
-                  : "pin"
-              }
-              style={{ left, top }}
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={() => open(names)}
-            >
-              {names.length > 1 ? (
-                names.length
-              ) : (
-                <Bookmark fill="currentColor" size={15} />
-              )}
-            </button>
-          ))}
+          {pins.map(({ names, left, top }) => {
+            const mine = names.filter((n) => saved.includes(n)).length;
+            const kept = mine > 0;
+            const count = mine || names.length;
+            const Icon = kept
+              ? Bookmark
+              : (icons[stops.find((p) => p.name === names[0])!.type] ?? Camera);
+            return (
+              <button
+                type="button"
+                key={names[0]}
+                aria-label={(kept ? "Saved · " : "Stop · ") + names.join(", ")}
+                className={
+                  planned.some((p) => names.includes(p.name))
+                    ? "pin routed"
+                    : kept
+                      ? "pin"
+                      : "pin idea"
+                }
+                style={{ left, top }}
+                onClick={(e) => {
+                  // detail is 0 for keyboard presses, which follow no drag
+                  if (!e.detail || !gesture.current.moved) press(names);
+                }}
+              >
+                {count > 1 ? (
+                  count
+                ) : (
+                  <Icon fill={kept ? "currentColor" : "none"} size={15} />
+                )}
+                {kept && names.length > mine && (
+                  <small>+{names.length - mine}</small>
+                )}
+              </button>
+            );
+          })}
         </div>
       </div>
       <div className="zoom">
         <button
-          disabled={zoom >= 8}
+          disabled={zoom >= closest}
           aria-label="Zoom in"
-          onClick={() => change(Math.min(8, zoom * 2))}
+          onClick={() => change(Math.min(closest, zoom * 2))}
         >
           <Plus />
         </button>
@@ -278,7 +394,15 @@ export default function MapView({
           change(1);
         }}
       >
-        {full ? <Minimize /> : <Maximize />}
+        {full ? (
+          <>
+            <Minimize />
+            <X />
+            <span>Close</span>
+          </>
+        ) : (
+          <Maximize />
+        )}
       </button>
       <button
         className="locate"
@@ -312,11 +436,11 @@ export default function MapView({
             );
             if (z === 1) return;
             scale(z);
-            move([-(x + w / 2) * s * z, -(y + h / 2) * s * z]);
+            move([x + w / 2, y + h / 2]);
           } else {
             const focus = rejoin ? at(rejoin.km) : current;
             scale(2);
-            move([-focus.x * s * 2, -focus.y * s * 2]);
+            move([focus.x, focus.y]);
           }
         }}
       >
@@ -326,6 +450,7 @@ export default function MapView({
         className="routeButton"
         onClick={() => {
           expand(false);
+          change(1);
           select();
         }}
       >

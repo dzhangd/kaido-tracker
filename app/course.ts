@@ -84,6 +84,18 @@ export const sources = [
     "https://www.littlegrunts.com/bike-touring-shimanami-kaido/",
   ],
   ["Cyclo no Ie", "https://www.cyclonoie.com/en/shimanamikaido-e/"],
+  [
+    "Visit Shimanami · Ikuchijima",
+    "https://visitshimanami.com/area-guides/ikuchijima/",
+  ],
+  [
+    "Visit Shimanami · Omishima",
+    "https://visitshimanami.com/area-guides/omishima/",
+  ],
+  [
+    "Visit Shimanami · Oshima",
+    "https://visitshimanami.com/area-guides/oshima/",
+  ],
 ];
 export const originals = [
   {
