@@ -1,5 +1,11 @@
 "use client";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  type CSSProperties,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import {
   ArrowRight,
   ArrowLeftRight,
@@ -35,6 +41,8 @@ import { distance } from "./course";
 import { activeCalories, dayInJapan, type Assist } from "./effort";
 import Import from "./Import";
 import TripSetup from "./TripSetup";
+import SunScene from "./SunScene";
+import { skyAt } from "./sky";
 import {
   catalog,
   itinerary,
@@ -403,6 +411,7 @@ function Tracker() {
     0,
     540,
   ).sunset!.getTime();
+  const sky = skyAt(now, end.lat, end.lon);
   const extraTime = planned.reduce(
     (sum, p) => sum + p.wait + ((p.outward + p.back) * 60) / speed,
     0,
@@ -783,7 +792,22 @@ function Tracker() {
                     <ChevronRight size={16} />
                   </button>
                 </section>
-                <section className="sun">
+                <section
+                  className="sun"
+                  style={
+                    {
+                      "--top": sky.colors.top,
+                      "--mid": sky.colors.mid,
+                      "--glow": sky.colors.glow,
+                      "--sea": sky.colors.sea,
+                    } as CSSProperties
+                  }
+                >
+                  <SunScene
+                    sky={sky}
+                    sunrise={clock(sky.sunrise)}
+                    sunset={clock(sunset)}
+                  />
                   <div className="caption">
                     <Sunset size={21} />
                     Sunset
@@ -795,13 +819,8 @@ function Tracker() {
                     {arrived
                       ? "Finished at " + clock(last)
                       : now > sunset
-                        ? "Sunset has passed"
+                        ? "Sun set " + duration((now - sunset) / 60000) + " ago"
                         : duration((sunset - now) / 60000) + " until sunset"}
-                  </div>
-                  <div className="sky" aria-hidden>
-                    <div className="arc" />
-                    <div className="disc" />
-                    <div className="water" />
                   </div>
                   <button
                     className="margin"

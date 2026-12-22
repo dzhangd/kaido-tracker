@@ -4,6 +4,7 @@ import { nearest, total } from "../app/course";
 import { stops } from "../app/places";
 import { emptyTravel, locate } from "../app/itinerary";
 import { rejoinRoute, remainingCourse } from "../app/rejoin";
+import { skyAt, skyColors } from "../app/sky";
 
 const shrine = stops.find((s) => s.name === "Oyamazumi Shrine")!;
 const main = nearest(shrine.lat, shrine.lon, 0);
@@ -46,4 +47,27 @@ test("An intended detour stays active even between sparse road samples", () => {
     const fix = locate(ride, lat, lon, m, 10000);
     assert.equal(rejoinRoute({ lat, lon }, 5, fix.offset, m.km, false), null);
   }
+});
+test("Sunset card follows the sun and keeps its text readable all day", () => {
+  const luminance = (rgb: string) => {
+    const [r, g, b] = rgb.match(/\d+/g)!.map((v) => {
+      const c = Number(v) / 255;
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  for (let h = -90; h <= 90; h += 0.5) {
+    const c = skyColors(h);
+    for (const color of [c.top, c.mid, c.sea])
+      assert.ok(1.05 / (luminance(color) + 0.05) >= 4.5, h + " " + color);
+  }
+  const at = (time: string) =>
+    skyAt(Date.parse("2026-12-22T" + time + ":00+09:00"), 34.1, 133);
+  assert.equal(at("03:00").up, false);
+  assert.ok(Math.abs(at("12:05").progress - 0.5) < 0.02);
+  assert.ok(at("16:30").up && at("16:30").progress > 0.9);
+  assert.equal(at("20:00").up, false);
+  assert.equal(at("20:00").dark, 1);
+  assert.ok(at("20:00").night < at("23:59").night);
+  assert.ok(at("23:59").night < at("03:00").night);
 });

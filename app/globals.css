@@ -282,86 +282,91 @@ article p {
   margin-left: auto;
 }
 .sun {
+  --horizon: 128px;
+  container-type: inline-size;
   position: relative;
-  background: linear-gradient(107deg, #fff8e9, #ffe3c0);
-  border-color: #f4dfc5;
+  isolation: isolate;
+  color: white;
+  border: 0;
+  background:
+    linear-gradient(var(--sea), var(--sea)) 0 var(--horizon) no-repeat,
+    linear-gradient(var(--top), var(--mid) var(--horizon));
+}
+/* Light along the horizon, kept clear of the text on the left */
+.sun:before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 auto;
+  height: var(--horizon);
+  background: linear-gradient(transparent 25%, var(--glow));
+  mask-image: linear-gradient(90deg, transparent 42%, #000 75%);
+}
+.sunScene {
+  position: absolute;
+  z-index: -1;
+  top: calc(var(--horizon) - 104px);
+  right: 0;
+  width: 360px;
+  height: 132px;
+  overflow: visible;
+  pointer-events: none;
+}
+/* Narrow cards: shrink the scene toward its right edge, clear of the text */
+@container (max-width: 325px) {
+  .sunScene {
+    transform: scale(0.8);
+    transform-origin: 100% 104px;
+  }
+  .sunScene .sunLabels {
+    font-size: 12.5px;
+  }
+}
+.sunLabels {
+  fill: white;
+  font-size: 10.5px;
+  font-weight: 750;
+  paint-order: stroke;
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+.star {
+  animation: twinkle 5s ease-in-out infinite;
+}
+.shimmer {
+  animation: twinkle 4s ease-in-out infinite;
+}
+@keyframes twinkle {
+  50% {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .star,
+  .shimmer {
+    animation: none;
+  }
 }
 .sun .caption {
-  color: #b64b0b;
+  color: white;
 }
 .sunTime {
   margin: 10px 0 4px;
 }
 .sunTime em {
   font-size: 15px;
-  color: #8f5836;
 }
 .daylight {
-  color: #87502a;
   font-size: 14px;
   font-weight: 650;
 }
 .margin {
   gap: 7px;
-  border-top: 1px solid #8d491428;
   font-size: 13px;
   font-weight: 700;
   padding: 15px 0;
   margin-top: 17px;
-  color: #703d1f;
   position: relative;
-}
-.sky {
-  position: absolute;
-  top: 0;
-  right: 0;
-  width: 48%;
-  height: 132px;
-  overflow: hidden;
-  pointer-events: none;
-}
-.arc {
-  border: 1.8px dashed #ed9147;
-  position: absolute;
-  inset: 33px -30px -120px 7px;
-  border-radius: 50%;
-  mask-image: linear-gradient(90deg, transparent, #000 23%);
-}
-.disc {
-  width: 63px;
-  aspect-ratio: 1;
-  background: linear-gradient(#ffb526, #ff833c);
-  border-radius: 50%;
-  position: absolute;
-  bottom: 11px;
-  right: 20%;
-  box-shadow:
-    0 0 0 11px #ffbd392b,
-    0 0 0 24px #ffc44c18;
-}
-.water {
-  position: absolute;
-  top: 77%;
-  width: 100%;
-  height: 24%;
-  background: repeating-linear-gradient(
-    175deg,
-    #ffc586 0px,
-    #ffc586 2px,
-    #ffe0bb 3px,
-    #ffd19b 6px
-  );
-  mask-image: linear-gradient(90deg, transparent, #000 34%);
-  border-top: 2px solid #ffa456;
-}
-.water:after {
-  content: "";
-  display: block;
-  margin: auto 21% auto auto;
-  width: 33%;
-  height: 100%;
-  background: repeating-linear-gradient(#fff4c6 0 2px, transparent 3px 6px);
-  clip-path: polygon(0 0, 100% 0, 55% 100%, 32% 100%);
 }
 .mapCard {
   display: flex;
@@ -1047,14 +1052,8 @@ input {
     margin-top: 11px;
     padding: 11px 0;
   }
-  .sky {
-    height: 96px;
-  }
-  .arc {
-    top: 22px;
-  }
-  .disc {
-    width: 51px;
+  .sun {
+    --horizon: 100px;
   }
   .dashboard + .sectionTitle {
     margin-top: 22px;
@@ -1587,5 +1586,20 @@ h3,
   .setup select {
     margin-top: 6px;
     padding: 10px 8px;
+  }
+}
+/* Leave room for the sunrise and sunset times under the horizon */
+.sun .margin {
+  margin-top: 32px;
+}
+.sun .margin:hover:not(:disabled) {
+  color: white;
+}
+.sun .late {
+  color: #ffc9a8;
+}
+@media (max-width: 700px) {
+  .sun .margin {
+    margin-top: 34px;
   }
 }
