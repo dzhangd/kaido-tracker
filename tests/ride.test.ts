@@ -5,6 +5,7 @@ import { stops } from "../app/places";
 import { emptyTravel, locate } from "../app/itinerary";
 import { rejoinRoute, remainingCourse } from "../app/rejoin";
 import { skyAt, skyColors } from "../app/sky";
+import { closest, emptyLog, record, sleep, summarize } from "../app/stats";
 
 const shrine = stops.find((s) => s.name === "Oyamazumi Shrine")!;
 const main = nearest(shrine.lat, shrine.lon, 0);
@@ -70,4 +71,67 @@ test("Sunset card follows the sun and keeps its text readable all day", () => {
   assert.equal(at("20:00").dark, 1);
   assert.ok(at("20:00").night < at("23:59").night);
   assert.ok(at("23:59").night < at("03:00").night);
+});
+const min = 60000;
+const noon = Date.parse("2026-12-23T12:00:00+09:00");
+test("Ride stats add up by day and skip untrusted movement", () => {
+  const fix = { day: 1, from: 0, to: 1, hours: 1 / 60 };
+  let log = record({ ...emptyLog, full: true }, { ...fix, t: noon, speed: 0 });
+  log = record(log, { ...fix, t: noon + min, to: 2, speed: 18 });
+  log = record(log, { ...fix, t: noon + 60 * min, hours: 1, speed: 0 });
+  log = record(log, { ...fix, day: 2, t: noon + 1440 * min, speed: 30 });
+  assert.deepEqual(
+    log.days.map((d) => d.day),
+    [1, 2],
+  );
+  assert.ok(Math.abs(log.days[0].hours - 1 / 60) < 1e-9);
+  assert.ok(Math.abs(log.days[0].km - 0.3) < 1e-9);
+  assert.equal(log.days[0].top, 18);
+  assert.equal(log.days[0].start, noon);
+});
+test("A stop counts once you stay, not when you ride past", () => {
+  const fix = { day: 1, from: 5, to: 5, speed: 0, hours: 0 };
+  let log = record(emptyLog, { ...fix, t: noon, near: "Cafe" });
+  log = record(log, { ...fix, t: noon + min });
+  assert.equal(log.stops.length, 0);
+  log = record(log, { ...fix, t: noon + 2 * min, near: "Park" });
+  // The phone was locked in between, so only two fixes exist
+  log = record(log, { ...fix, t: noon + 22 * min, near: "Park" });
+  log = record(log, { ...fix, t: noon + 25 * min, near: "Park" });
+  assert.equal(log.stops.length, 1);
+  assert.equal(log.stops[0].until - log.stops[0].at, 23 * min);
+  // Waking up at the same place is a new day, not a 14 hour stop
+  log = record(log, { ...fix, day: 2, t: noon + 1200 * min, near: "Park" });
+  assert.equal(log.stops.length, 1);
+  log = sleep(log, "Inn", 2, noon + 1210 * min);
+  assert.ok(log.stops[1].overnight);
+});
+test("A trip that began before stats existed still gets an honest recap", () => {
+  const ride = { day: 2, last: noon, calories: 900, reverse: false };
+  const bare = summarize({ ...ride, log: emptyLog });
+  assert.equal(bare.recorded, false);
+  assert.equal(bare.began, 0);
+  assert.equal(bare.top, 0);
+  assert.ok(bare.margin > 240 && bare.margin < 330);
+  const log = record(emptyLog, {
+    t: noon - 60 * min,
+    day: 2,
+    from: 40.3,
+    to: 41,
+    speed: 15,
+    hours: 1 / 60,
+  });
+  const half = summarize({ ...ride, log });
+  assert.equal(half.since, 40.3);
+  assert.equal(half.began, 0);
+});
+test("A bookmarked place wins over a nearer pin in a dense town", () => {
+  const port = stops.find((s) => s.name === "Kosanji Temple")!;
+  const other = { ...port, name: "Next door", lat: port.lat + 0.0005 };
+  const list = [port, other];
+  const here = [port.lat + 0.0005, port.lon] as const;
+  assert.equal(closest(...here, list), "Next door");
+  assert.equal(closest(...here, list, [port.name]), port.name);
+  assert.equal(closest(...here, list, [port.name], "Next door"), "Next door");
+  assert.equal(closest(port.lat + 0.01, port.lon, list, [port.name]), undefined);
 });

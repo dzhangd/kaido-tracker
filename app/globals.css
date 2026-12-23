@@ -1603,3 +1603,268 @@ h3,
     margin-top: 34px;
   }
 }
+@property --wrapTop {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #1557ac;
+}
+@property --wrapMid {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #2a70bd;
+}
+@property --wrapSea {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #14538f;
+}
+.wrapped {
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  border-radius: 0;
+  color: white;
+  background: linear-gradient(
+    var(--wrapTop),
+    var(--wrapMid) 62%,
+    var(--wrapSea) 62%
+  );
+  transition:
+    --wrapTop 0.7s,
+    --wrapMid 0.7s,
+    --wrapSea 0.7s;
+}
+.wrappedPage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(480px, 100%);
+  height: 100%;
+  min-height: 520px;
+  margin: auto;
+  padding: calc(12px + env(safe-area-inset-top)) 24px
+    calc(24px + env(safe-area-inset-bottom));
+}
+.wrappedRoute {
+  position: absolute;
+  left: 0;
+  bottom: 88px;
+  width: 100%;
+  max-height: 38%;
+  fill: none;
+  stroke: #ffffff40;
+  stroke-width: 3;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.wrappedRoute .ridden {
+  stroke: var(--wrapSun);
+  stroke-width: 4;
+  transition: stroke-dashoffset 0.7s ease-out;
+}
+.wrappedRoute circle {
+  fill: white;
+  stroke: none;
+  transition: transform 0.7s ease-out;
+}
+.wrapped .tap {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 33%;
+  height: 100%;
+}
+.wrapped .tap.next {
+  inset: 0 0 0 auto;
+  width: 67%;
+}
+.wrapped:focus {
+  outline: none;
+}
+.wrapped .tap:focus-visible {
+  outline: 2px solid #ffffff80;
+  outline-offset: -6px;
+}
+.wrapped button:hover:not(:disabled) {
+  color: inherit;
+}
+.wrappedTop {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  font-weight: 750;
+  font-size: 14px;
+  pointer-events: none;
+}
+.wrappedTop button {
+  pointer-events: auto;
+  width: 44px;
+  height: 44px;
+  margin-right: -10px;
+}
+.wrappedBars {
+  display: flex;
+  gap: 4px;
+  width: 100%;
+}
+.wrappedBars i {
+  flex: 1;
+  height: 3px;
+  border-radius: 3px;
+  background: #ffffff4d;
+}
+.wrappedBars .on {
+  background: white;
+}
+.wrappedSlide {
+  position: relative;
+  pointer-events: none;
+  margin-top: 5dvh;
+  animation: wrappedIn 0.45s ease-out;
+}
+@keyframes wrappedIn {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+.wrappedSlide h2 {
+  font-size: 38px;
+  line-height: 1.12;
+  letter-spacing: -1.4px;
+  font-weight: 820;
+  text-wrap: balance;
+}
+.wrappedSlide .style {
+  font-size: 48px;
+}
+.wrappedSlide p {
+  font-size: 18px;
+  font-weight: 650;
+  line-height: 1.45;
+  margin: 10px 0;
+}
+.wrappedSlide .fine {
+  font-size: 14px;
+  margin-top: 18px;
+}
+.wrappedSlide .huge {
+  display: block;
+  font-size: min(84px, 21vw);
+  line-height: 1.05;
+  letter-spacing: -0.045em;
+  font-weight: 850;
+}
+.wrappedSlide .huge em {
+  font-size: 0.35em;
+  font-weight: 750;
+}
+.wrappedSlide dl {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px 16px;
+  margin: 22px 0 0;
+}
+.wrappedSlide dt {
+  font-size: 14px;
+  font-weight: 650;
+}
+.wrappedSlide dd {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 820;
+  letter-spacing: -0.8px;
+}
+.wrappedSlide ul {
+  list-style: none;
+  padding: 0;
+  margin: 24px 0 0;
+  display: grid;
+  gap: 16px;
+}
+.wrappedDays li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+}
+.wrappedDays li > i {
+  position: relative;
+  width: 100%;
+  height: 8px;
+  border-radius: 8px;
+  background: #ffffff33;
+}
+.wrappedDays i i {
+  position: absolute;
+  height: 100%;
+  border-radius: 8px;
+  background: var(--wrapSun);
+}
+.wrappedStops li {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.wrappedStops li > span {
+  flex-shrink: 0;
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  background: #ffffff33 center/cover;
+}
+.wrappedStops small {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: white;
+  font-size: 13px;
+}
+.wrappedEnd {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  flex-direction: row-reverse;
+  gap: 10px;
+  margin-top: auto;
+}
+.wrappedEnd button {
+  min-width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  background: #ffffff2e;
+}
+.wrappedEnd .wrappedShare,
+.wrappedEnd .wrappedShare:hover:not(:disabled) {
+  flex: 1;
+  font-weight: 800;
+  background: white;
+  color: var(--ink);
+}
+.wrappedEnd p {
+  width: 100%;
+  text-align: center;
+}
+.wrappedHint {
+  position: relative;
+  pointer-events: none;
+  margin: auto 0 0;
+  text-align: center;
+  font-size: 14px;
+  font-weight: 700;
+}
+@media (prefers-reduced-motion: reduce) {
+  .wrapped,
+  .wrapped * {
+    animation: none;
+    transition: none;
+  }
+}
+/* A long list of stops reaches the route on short phones */
+@media (max-height: 760px) {
+  .wrappedPage:has(.wrappedStops) .wrappedRoute {
+    opacity: 0.2;
+  }
+}

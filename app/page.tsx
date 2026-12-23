@@ -30,6 +30,7 @@ import {
   ExternalLink,
   Check,
   RotateCcw,
+  Sparkles,
   ChevronLeft,
   Route,
 } from "lucide-react";
@@ -42,6 +43,8 @@ import { activeCalories, dayInJapan, type Assist } from "./effort";
 import Import from "./Import";
 import TripSetup from "./TripSetup";
 import SunScene from "./SunScene";
+import Wrapped from "./Wrapped";
+import { closest, emptyLog, record, sleep, summarize } from "./stats";
 import { skyAt } from "./sky";
 import {
   catalog,
@@ -70,6 +73,7 @@ const initial = {
   measured: 0,
   saved: [] as string[],
   last: 0,
+  log: emptyLog,
 };
 type Ride = typeof initial;
 const key = "kaido-ride-1";
@@ -235,6 +239,13 @@ function Tracker() {
             t,
           );
           const position = { lat: coords.latitude, lon: coords.longitude };
+          const near = closest(
+            position.lat,
+            position.lon,
+            catalog(currentRide.current.custom),
+            currentRide.current.saved,
+            currentRide.current.log.near?.name,
+          );
           const reconnect = rejoinRoute(
             position,
             coords.accuracy,
@@ -273,6 +284,15 @@ function Tracker() {
                 : {
                     ...r,
                     last: timestamp,
+                    log: record(r.log, {
+                      t: timestamp,
+                      day: r.day,
+                      from: r.progress,
+                      to: r.progress,
+                      speed: valid ? speed : 0,
+                      hours: h,
+                      near,
+                    }),
                     measured: valid
                       ? r.measured
                         ? r.measured * 0.7 + speed * 0.3
@@ -320,8 +340,25 @@ function Tracker() {
             const arrived =
               reachedLodging ||
               (!sideTrip && !!r.dayGoal && value >= r.dayGoal - 0.08);
+            const position = finish
+              ? total
+              : arrived
+                ? Math.max(value, r.dayGoal)
+                : value;
+            const log = record(r.log, {
+              t: timestamp,
+              day: r.day,
+              from: r.progress,
+              to: position,
+              speed: pedaling ? speed : 0,
+              hours: elapsed,
+              near,
+            });
             return {
               ...r,
+              log: reachedLodging
+                ? sleep(log, r.overnight, r.day, timestamp)
+                : log,
               travel: reachedLodging ? emptyTravel : match.travel,
               visits: match.visits,
               calories:
@@ -330,11 +367,7 @@ function Tracker() {
                   ? activeCalories(speed, elapsed, r.weight, r.assist)
                   : 0),
               last: timestamp,
-              progress: finish
-                ? total
-                : arrived
-                  ? Math.max(value, r.dayGoal)
-                  : value,
+              progress: position,
               active: !finish && !arrived,
               goal: r.goal <= value + 0.06 ? 0 : r.goal,
               measured: valid
@@ -371,6 +404,13 @@ function Tracker() {
   const route = reverse ? [...checkpoints].reverse() : checkpoints;
   const finish = route[route.length - 1],
     done = !ride.active && !ride.travel.name && progress === total;
+  // Open the recap once, when the ride finishes on screen
+  const [wasDone, setWasDone] = useState(done);
+  const [recap, setRecap] = useState(false);
+  if (done !== wasDone) {
+    setWasDone(done);
+    setRecap(done);
+  }
   const upcoming = route.filter((c) => along(c.km) > progress + 0.06);
   const dayEnd =
     lodging ??
@@ -552,7 +592,7 @@ function Tracker() {
               <button
                 className="primary"
                 onClick={() => {
-                  if (done) return show("Reset trip?");
+                  if (done) return setRecap(true);
                   if (!ride.started && !active) return show("Plan your trip");
                   warn("");
                   if (!active && (newDate || resting)) {
@@ -570,14 +610,14 @@ function Tracker() {
                 }}
               >
                 {done ? (
-                  <RotateCcw />
+                  <Sparkles />
                 ) : active ? (
                   <Pause fill="currentColor" />
                 ) : (
                   <Navigation fill="currentColor" />
                 )}
                 {done
-                  ? "New ride"
+                  ? "See your wrapped"
                   : active
                     ? "Pause ride"
                     : resting || newDate
@@ -600,7 +640,7 @@ function Tracker() {
                 </span>
                 <button onClick={() => show("Reset trip?")}>
                   <RotateCcw size={15} />
-                  Reset trip
+                  {done ? "New ride" : "Reset trip"}
                 </button>
               </div>
             )}
@@ -986,6 +1026,14 @@ function Tracker() {
           </p>
         )}
       </main>
+      {recap && done && (
+        <Wrapped
+          summary={summarize(ride)}
+          reverse={reverse}
+          stops={stops}
+          close={() => setRecap(false)}
+        />
+      )}
       <dialog
         ref={dialog}
         onCancel={() => show("")}
@@ -1025,6 +1073,7 @@ function Tracker() {
                 update({
                   started: true,
                   active: true,
+                  log: { ...emptyLog, full: true },
                   dayGoal: goalKm,
                   overnight,
                   goal: goalKm && goal > goalKm ? 0 : goal,
@@ -1363,7 +1412,8 @@ function Tracker() {
             <>
               <p>
                 This stops GPS and clears your progress, daily finish, planned
-                visits and calories. Your bookmarks, imported places and rider
+                visits, calories and ride stats
+                {done ? ", including your wrapped" : ""}. Your bookmarks, imported places and rider
                 settings will stay.
               </p>
               <button
